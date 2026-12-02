@@ -1,0 +1,5 @@
+# never commit keys or keystores (section 72)
+*.key
+*.keystore
+*.jks
+.env
