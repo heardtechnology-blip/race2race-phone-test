@@ -9,6 +9,108 @@
 // Section 57 (Nov 21 2026): window.r2rShowStart("title") = the menus' TITLE SCENE is behind it: the overlay is then
 // see-through and the whole page is the button (the game draws its own pulsing TAP TO START; only the one-line
 // motion hint is shown, at the very bottom). The tap still happens on the page, as iPhones need for the tilt sensor.
+// SOUND ON PHONES (section 73, job R item 1). A browser keeps a page's sound engine (its AudioContext) asleep until a
+// real tap. The game engine wakes it from touches on the GAME CANVAS, but TAP TO START is this page's own button laid
+// over the canvas: that tap never reached the engine, so the sound stayed asleep (and on an iPhone the ring / silent
+// switch also mutes a page's sound engine unless the page says it is a "playback" page).
+// So here: every sound engine the page makes is remembered; EVERY tap / key anywhere on the page wakes it (the first
+// one is TAP TO START); coming back from the background (another app, a call, the screen lock) wakes it again, and if
+// the phone refuses outside a tap, the next tap does it. window.r2rAudio = what happened (tools\web_audio_unlock.py).
+(function () {
+  var AC = window.AudioContext || window.webkitAudioContext;
+  var list = [];
+  var info = { made: 0, wakes: 0, gestures: 0, backs: 0, session: "", tag: 0, states: function () { return list.map(function (c) { return c.state; }); } };
+  window.r2rAudio = info;
+  var SILENT = "data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACA" + new Array(267).join("gICA") + "gA==";   // 0.1 s of silence (a WAV)
+  var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var tag = null, lastAuto = 0;
+
+  function session() {
+    // iPhone (iOS 16.4 and later): a "playback" page is not muted by the ring / silent switch
+    try {
+      if (navigator.audioSession) {
+        if (navigator.audioSession.type !== "playback") navigator.audioSession.type = "playback";
+        info.session = String(navigator.audioSession.type);
+      }
+    } catch (e) {}
+  }
+  function silentTag() {
+    // every iPhone, old or new: a silent, looping <audio> started inside a tap does the same (the long-proven way;
+    // the audioSession line above is the newer one. Both, because no iPhone could be tried here.)
+    if (!ios) return;
+    if (tag) {
+      if (tag.paused) { try { var q = tag.play(); if (q && q.catch) q.catch(function () {}); } catch (e) {} }
+      return;
+    }
+    try {
+      tag = document.createElement("audio");
+      tag.setAttribute("playsinline", ""); tag.setAttribute("webkit-playsinline", "");
+      tag.loop = true; tag.preload = "auto"; tag.src = SILENT;
+      var p = tag.play();
+      info.tag = 1;
+      if (p && p.catch) p.catch(function () { tag = null; info.tag = 0; });
+    } catch (e) { tag = null; }
+  }
+  function wake(gesture) {
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c.state === "closed" || c.state === "running") continue;
+      info.wakes++;
+      try { var p = c.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      if (gesture) {
+        // (old iPhones start the clock only when a sound is started inside the tap: one silent sample)
+        try { var s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, 22050); s.connect(c.destination); s.start(0); } catch (e) {}
+      }
+    }
+  }
+  function onGesture() {
+    info.gestures++;
+    session();
+    silentTag();
+    wake(true);
+  }
+  function onBack() {
+    if (document.visibilityState && document.visibilityState !== "visible") {
+      if (tag) { try { tag.pause(); } catch (e) {} }
+      return;
+    }
+    info.backs++;
+    if (tag) { try { var p = tag.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    wake(false);
+    setTimeout(function () { wake(false); }, 400);      // (an iPhone reports "interrupted" a moment after it is back)
+  }
+  if (AC && typeof Proxy === "function") {
+    var P = new Proxy(AC, {
+      construct: function (T, a) {
+        var c = a.length ? new T(a[0]) : new T();
+        list.push(c); info.made = list.length;
+        try {
+          c.addEventListener("statechange", function () {
+            // put to sleep by the phone while the page is in front (a call ended, the headphones came out): try once
+            var now = Date.now();
+            if (c.state !== "running" && c.state !== "closed" && document.visibilityState === "visible" && info.gestures > 0 && now - lastAuto > 1500) {
+              lastAuto = now;
+              setTimeout(function () { wake(false); }, 50);
+            }
+          });
+        } catch (e) {}
+        return c;
+      }
+    });
+    window.AudioContext = P;
+    if (window.webkitAudioContext) window.webkitAudioContext = P;
+  }
+  session();
+  // (the events a browser counts as "the user did this": the end of a touch, a click, a key; in the capture phase,
+  //  so the game's own handlers cannot swallow them first)
+  ["touchend", "pointerup", "click", "mousedown", "keydown"].forEach(function (ev) {
+    window.addEventListener(ev, onGesture, { capture: true, passive: true });
+  });
+  document.addEventListener("visibilitychange", onBack);
+  window.addEventListener("pageshow", onBack);
+  window.addEventListener("focus", onBack);
+})();
+
 (function () {
   var wantStart = false;
   var wantLook = "";
