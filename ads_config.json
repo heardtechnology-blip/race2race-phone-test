@@ -1,6 +1,6 @@
 {
- "_note": "REMOTE ad-offer timing for Race 2 Race (test mode, fake ads only). Deployed next to index.html; the game reads it at start and lays it over config/ads.json. Change the numbers here and push: no new build needed.",
- "version": "remote-1",
+ "_note": "REMOTE ad-offer timing for Race 2 Race (web + phone tests: fake ads; the Play Store build reads it too). Deployed next to index.html; the game reads it at start and lays it over config/ads.json. Change the numbers here and push: no new build needed.",
+ "version": "remote-2",
  "ads_enabled": true,
  "ad_seconds": 5.0,
  "second_chance": {
@@ -17,5 +17,12 @@
  },
  "double_miles": {
   "enabled": true
+ },
+ "between_races": {
+  "enabled": true,
+  "every_n_races": 3,
+  "new_player_minutes": 10.0,
+  "delay_seconds": 1.5,
+  "min_gap_seconds": 120.0
  }
 }
